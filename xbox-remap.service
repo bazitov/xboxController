@@ -1,0 +1,25 @@
+[Unit]
+Description=Xbox Controller to Apple TV Remapper
+Documentation=https://github.com/yourusername/xbox-remap
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=/home/pi/xbox-remap
+ExecStart=/home/pi/xbox-remap/venv/bin/python /home/pi/xbox-remap/main.py
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+# Give the service access to input devices
+SupplementaryGroups=input
+
+# Environment
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
