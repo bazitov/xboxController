@@ -8,16 +8,23 @@ using pyatv.
 """
 
 import asyncio
+import platform
 import signal
 import sys
 import time
 from typing import Optional
 
 from config import CONFIG
-from controller_input import XboxControllerInput
 from frequency_mapper import FrequencyMapper
 from config_editor import ConfigEditor
 from appletv_control import AppleTVControl
+
+if platform.system() == 'Linux':
+    from controller_input import XboxControllerInput
+elif platform.system() == 'Darwin':
+    from controller_input_gc import XboxControllerInput
+else:
+    from controller_input_pygame import XboxControllerInput
 
 
 class XboxRemapper:
@@ -42,8 +49,8 @@ class XboxRemapper:
         self._last_dpad_x = 0
         self._last_dpad_y = 0
         self._last_dpad_time = 0.0
-        self._dpad_repeat_delay = 0.4  # Initial delay before repeat
-        self._dpad_repeat_rate = 0.2   # Rate of repeat
+        self._dpad_repeat_delay = 0.2  # Initial delay before repeat
+        self._dpad_repeat_rate = 0.1   # Rate of repeat
 
         # Button state tracking (for edge detection)
         self._last_a = False
@@ -139,31 +146,21 @@ class XboxRemapper:
             y_pressed=state['y']
         )
 
-        # Log controller input
         left_y = state['left_y']
         left_x = state['left_x']
-        if left_y < -1000:
-            print(f"  L-stick: y={left_y}")
-        if state['dpad_x'] != 0 or state['dpad_y'] != 0:
-            print(f"  D-pad: x={state['dpad_x']} y={state['dpad_y']}")
-        for btn in ('a', 'b', 'x', 'y', 'lb', 'rb', 'menu', 'view'):
-            if state[btn]:
-                print(f"  Button: {btn}")
 
-        # Left stick UP = touch hold (jetpack), release = let go
+        # Left stick UP = tap (jetpack) — send tap on each press, not hold
         dead_zone = self.config.get('dead_zone', 3000)
         stick_up = left_y < -dead_zone
 
         if stick_up and not self._touching:
-            print(f"  >> TOUCH DOWN (left_y={left_y})")
-            await self.atv.touch_down()
+            print(">> TAP")
+            await self.atv.select()
             self._touching = True
         elif not stick_up and self._touching:
-            print(f"  >> TOUCH UP (left_y={left_y})")
-            await self.atv.touch_up()
             self._touching = False
 
-        # D-pad navigation (with repeat)
+        # D-pad navigation
         now = time.time()
         await self._handle_dpad(state['dpad_x'], state['dpad_y'], now)
 
@@ -171,53 +168,33 @@ class XboxRemapper:
         await self._handle_buttons(state)
 
     async def _handle_dpad(self, dpad_x: int, dpad_y: int, now: float):
-        """Handle d-pad with initial delay and repeat."""
-        # Check for state change or repeat
+        """Handle d-pad with single command per press and debounce."""
         state_changed = (dpad_x != self._last_dpad_x or
                         dpad_y != self._last_dpad_y)
 
         if state_changed:
-            # State changed, send immediately
             self._last_dpad_x = dpad_x
             self._last_dpad_y = dpad_y
-            self._last_dpad_time = now
 
             if dpad_y == -1:
+                print(">> SEND swipe_up")
                 await self.atv.swipe_up()
             elif dpad_y == 1:
+                print(">> SEND swipe_down")
                 await self.atv.swipe_down()
 
             if dpad_x == -1:
+                print(">> SEND swipe_left")
                 await self.atv.swipe_left()
             elif dpad_x == 1:
+                print(">> SEND swipe_right")
                 await self.atv.swipe_right()
-
-        elif dpad_x != 0 or dpad_y != 0:
-            # D-pad held, check for repeat
-            time_held = now - self._last_dpad_time
-
-            if time_held >= self._dpad_repeat_delay:
-                # Calculate next repeat time
-                repeats_due = int((time_held - self._dpad_repeat_delay) /
-                                 self._dpad_repeat_rate)
-                time_since_last_repeat = ((time_held - self._dpad_repeat_delay) %
-                                         self._dpad_repeat_rate)
-
-                if time_since_last_repeat < 0.01:  # ~10ms window
-                    if dpad_y == -1:
-                        await self.atv.swipe_up()
-                    elif dpad_y == 1:
-                        await self.atv.swipe_down()
-
-                    if dpad_x == -1:
-                        await self.atv.swipe_left()
-                    elif dpad_x == 1:
-                        await self.atv.swipe_right()
 
     async def _handle_buttons(self, state: dict):
         """Handle button presses with edge detection."""
         # A button -> Select (touch tap)
         if state['a'] and not self._last_a:
+            print(">> SEND select (A)")
             await self.atv.select()
         self._last_a = state['a']
 

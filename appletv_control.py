@@ -15,6 +15,23 @@ from pyatv.const import Protocol, TouchAction, InputAction
 from pyatv.storage.file_storage import FileStorage
 
 DEVICE_FILE = os.path.expanduser('~/.xbox-remap-device.json')
+SWIPE_CONFIG = os.path.join(os.path.dirname(__file__), 'swipe_config.json')
+
+
+def _swipe_params(horizontal=False):
+    """Read swipe distance/duration from config file (live-reloaded)."""
+    try:
+        with open(SWIPE_CONFIG) as f:
+            cfg = json.load(f)
+        if horizontal:
+            d = int(cfg.get('h_distance', cfg.get('distance', 200)))
+            t = int(cfg.get('h_duration', cfg.get('duration', 150)))
+        else:
+            d = int(cfg.get('distance', 200))
+            t = int(cfg.get('duration', 150))
+        return d, t
+    except Exception:
+        return 200, 150
 
 
 class AppleTVControl:
@@ -87,12 +104,23 @@ class AppleTVControl:
                         print(f"\nFound {len(devices)} device(s):\n")
                         for i, d in enumerate(devices):
                             print(f"  [{i}] {d.name} ({d.address})")
+                        print(f"  [q] Keep saved device and exit")
                         print()
-                        try:
-                            choice = int(input(f"Pick a device [0-{len(devices)-1}]: "))
-                        except (ValueError, EOFError):
-                            choice = 0
-                        device = devices[choice]
+                        raw = input(f"Pick a device [0-{len(devices)-1}] or q: ").strip()
+                        if raw.lower() == 'q':
+                            # Re-load saved device if available
+                            if saved_id:
+                                device = next((d for d in devices if d.identifier == saved_id), None)
+                            if not device:
+                                print("No saved device to fall back on.")
+                                return False
+                            print(f"Keeping saved device: {device.name}")
+                        else:
+                            try:
+                                choice = int(raw)
+                            except ValueError:
+                                choice = 0
+                            device = devices[choice]
 
                     self._save_device(device.identifier, device.name)
 
@@ -126,7 +154,9 @@ class AppleTVControl:
                 self.close()
 
             print("Attempting to reconnect to Apple TV...")
-            return await self.connect(self._device_id)
+            # Don't pass device_id — use saved device file instead
+            # (device IDs can change between scans)
+            return await self.connect()
 
     async def _ensure_connected(self) -> bool:
         """Ensure we're connected, reconnect if needed."""
@@ -141,7 +171,6 @@ class AppleTVControl:
                 await self.touch.action(500, 500, TouchAction.Press)
             except Exception as e:
                 print(f"Error sending touch_down: {e}")
-                await self.reconnect()
 
     async def touch_up(self):
         """Send touch release (release jetpack)."""
@@ -150,7 +179,6 @@ class AppleTVControl:
                 await self.touch.action(500, 500, TouchAction.Release)
             except Exception as e:
                 print(f"Error sending touch_up: {e}")
-                await self.reconnect()
 
     async def select(self):
         """Send select via touch tap (works in-game)."""
@@ -170,38 +198,82 @@ class AppleTVControl:
                 print(f"Error sending menu: {e}")
                 await self.reconnect()
 
-    async def swipe_up(self):
-        """Send swipe up (works in-game)."""
+    async def up(self):
+        """Send up navigation (one item)."""
         if await self._ensure_connected():
             try:
-                await self.touch.swipe(500, 700, 500, 300, 80)
+                await self.rc.up()
+            except Exception as e:
+                print(f"Error sending up: {e}")
+                await self.reconnect()
+
+    async def down(self):
+        """Send down navigation (one item)."""
+        if await self._ensure_connected():
+            try:
+                await self.rc.down()
+            except Exception as e:
+                print(f"Error sending down: {e}")
+                await self.reconnect()
+
+    async def left(self):
+        """Send left navigation (one item)."""
+        if await self._ensure_connected():
+            try:
+                await self.rc.left()
+            except Exception as e:
+                print(f"Error sending left: {e}")
+                await self.reconnect()
+
+    async def right(self):
+        """Send right navigation (one item)."""
+        if await self._ensure_connected():
+            try:
+                await self.rc.right()
+            except Exception as e:
+                print(f"Error sending right: {e}")
+                await self.reconnect()
+
+    async def swipe_up(self):
+        """Send swipe up."""
+        if await self._ensure_connected():
+            try:
+                d, t = _swipe_params()
+                h = d // 2
+                await self.touch.swipe(500, 500 + h, 500, 500 - h, t)
             except Exception as e:
                 print(f"Error sending swipe_up: {e}")
                 await self.reconnect()
 
     async def swipe_down(self):
-        """Send swipe down (works in-game)."""
+        """Send swipe down."""
         if await self._ensure_connected():
             try:
-                await self.touch.swipe(500, 300, 500, 700, 80)
+                d, t = _swipe_params()
+                h = d // 2
+                await self.touch.swipe(500, 500 - h, 500, 500 + h, t)
             except Exception as e:
                 print(f"Error sending swipe_down: {e}")
                 await self.reconnect()
 
     async def swipe_left(self):
-        """Send swipe left (works in-game)."""
+        """Send swipe left."""
         if await self._ensure_connected():
             try:
-                await self.touch.swipe(700, 500, 300, 500, 80)
+                d, t = _swipe_params(horizontal=True)
+                h = d // 2
+                await self.touch.swipe(500 + h, 500, 500 - h, 500, t)
             except Exception as e:
                 print(f"Error sending swipe_left: {e}")
                 await self.reconnect()
 
     async def swipe_right(self):
-        """Send swipe right (works in-game)."""
+        """Send swipe right."""
         if await self._ensure_connected():
             try:
-                await self.touch.swipe(300, 500, 700, 500, 80)
+                d, t = _swipe_params(horizontal=True)
+                h = d // 2
+                await self.touch.swipe(500 - h, 500, 500 + h, 500, t)
             except Exception as e:
                 print(f"Error sending swipe_right: {e}")
                 await self.reconnect()
